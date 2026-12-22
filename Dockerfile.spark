@@ -1,0 +1,65 @@
+# Image Spark 3.5.3 + dépendances Maven (S3A/MinIO, Kafka, Delta Lake, GraphFrames) + Python
+FROM apache/spark:3.5.3-scala2.12-java17-python3-ubuntu
+
+USER root
+
+ENV SPARK_HOME=/opt/spark
+ENV PATH="${SPARK_HOME}/bin:${SPARK_HOME}/sbin:${PATH}"
+ENV PYTHONPATH="${SPARK_HOME}/python:${SPARK_HOME}/python/lib/py4j-0.10.9.7-src.zip:${SPARK_HOME}/jars/graphframes-0.8.3-spark3.5-s_2.12.jar"
+
+# Utilitaires système légers
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    curl \
+    ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+
+# Dépendances Python pour le projet et Jupyter
+# (le wrapper Python de GraphFrames est embarqué dans graphframes-0.8.3-spark3.5-s_2.12.jar)
+RUN pip install --no-cache-dir \
+    pyspark==3.5.3 \
+    delta-spark==3.2.0 \
+    kafka-python-ng==2.2.3 \
+    boto3==1.35.50 \
+    pandas==2.2.3 \
+    pyarrow==17.0.0 \
+    networkx==3.4.2 \
+    matplotlib==3.9.2 \
+    jupyterlab==4.2.5
+
+# Pré-téléchargement des JARs compatibles Spark 3.5.3 / Scala 2.12 / Hadoop 3.3.4
+ENV JARS_DIR=/opt/spark/jars
+RUN curl -fsSL -o ${JARS_DIR}/hadoop-aws-3.3.4.jar \
+      https://repo1.maven.org/maven2/org/apache/hadoop/hadoop-aws/3.3.4/hadoop-aws-3.3.4.jar && \
+    curl -fsSL -o ${JARS_DIR}/aws-java-sdk-bundle-1.12.262.jar \
+      https://repo1.maven.org/maven2/com/amazonaws/aws-java-sdk-bundle/1.12.262/aws-java-sdk-bundle-1.12.262.jar && \
+    curl -fsSL -o ${JARS_DIR}/spark-sql-kafka-0-10_2.12-3.5.3.jar \
+      https://repo1.maven.org/maven2/org/apache/spark/spark-sql-kafka-0-10_2.12/3.5.3/spark-sql-kafka-0-10_2.12-3.5.3.jar && \
+    curl -fsSL -o ${JARS_DIR}/spark-token-provider-kafka-0-10_2.12-3.5.3.jar \
+      https://repo1.maven.org/maven2/org/apache/spark/spark-token-provider-kafka-0-10_2.12/3.5.3/spark-token-provider-kafka-0-10_2.12-3.5.3.jar && \
+    curl -fsSL -o ${JARS_DIR}/kafka-clients-3.4.1.jar \
+      https://repo1.maven.org/maven2/org/apache/kafka/kafka-clients/3.4.1/kafka-clients-3.4.1.jar && \
+    curl -fsSL -o ${JARS_DIR}/commons-pool2-2.11.1.jar \
+      https://repo1.maven.org/maven2/org/apache/commons/commons-pool2/2.11.1/commons-pool2-2.11.1.jar && \
+    curl -fsSL -o ${JARS_DIR}/delta-spark_2.12-3.2.0.jar \
+      https://repo1.maven.org/maven2/io/delta/delta-spark_2.12/3.2.0/delta-spark_2.12-3.2.0.jar && \
+    curl -fsSL -o ${JARS_DIR}/delta-storage-3.2.0.jar \
+      https://repo1.maven.org/maven2/io/delta/delta-storage/3.2.0/delta-storage-3.2.0.jar && \
+    curl -fsSL -o ${JARS_DIR}/graphframes-0.8.3-spark3.5-s_2.12.jar \
+      https://repos.spark-packages.org/graphframes/graphframes/0.8.3-spark3.5-s_2.12/graphframes-0.8.3-spark3.5-s_2.12.jar && \
+    curl -fsSL -o ${JARS_DIR}/scala-logging_2.12-3.9.4.jar \
+      https://repo1.maven.org/maven2/com/typesafe/scala-logging/scala-logging_2.12/3.9.4/scala-logging_2.12-3.9.4.jar
+
+# Configuration Spark par défaut (MinIO S3A + Delta Lake)
+RUN printf '%s\n' \
+    'spark.hadoop.fs.s3a.endpoint=http://minio:9000' \
+    'spark.hadoop.fs.s3a.access.key=minioadmin' \
+    'spark.hadoop.fs.s3a.secret.key=minioadmin' \
+    'spark.hadoop.fs.s3a.path.style.access=true' \
+    'spark.hadoop.fs.s3a.connection.ssl.enabled=false' \
+    'spark.hadoop.fs.s3a.impl=org.apache.hadoop.fs.s3a.S3AFileSystem' \
+    'spark.hadoop.fs.s3a.aws.credentials.provider=org.apache.hadoop.fs.s3a.SimpleAWSCredentialsProvider' \
+    'spark.sql.extensions=io.delta.sql.DeltaSparkSessionExtension' \
+    'spark.sql.catalog.spark_catalog=org.apache.spark.sql.delta.catalog.DeltaCatalog' \
+    > ${SPARK_HOME}/conf/spark-defaults.conf
+
+WORKDIR /workspace
